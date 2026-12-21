@@ -42,7 +42,8 @@
             "backgroundColor": "#0a0a0a"
           }
         }
-      ]
+      ],
+      "expo-web-browser"
     ],
     "experiments": {
       "typedRoutes": true,
