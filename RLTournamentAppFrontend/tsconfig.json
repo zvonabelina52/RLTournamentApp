@@ -12,9 +12,6 @@
     "**/*.ts",
     "**/*.tsx",
     ".expo/types/**/*.ts",
-    "expo-env.d.ts", 
-    "app/screens/LoadingScreen.tsx",
-    "app/screens/TournamentScreen.tsx", 
-    "app/App.js" 
-    ]
+    "expo-env.d.ts"
+  ]
 }

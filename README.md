@@ -19,7 +19,7 @@ If you play Rocket League tournaments, you know the frustration of constantly ch
 
 This app is part of a larger system:
 
-1. **Scanner** (separate project) - Captures tournament data from Rocket League using OCR, avaiable as a separate GitHub repo at: https://github.com/zvonabelina52/rocket-league-tracker
+1. **Scanner** (separate project) - Reads the schedule from Rocket League (PsyNet API or OCR), available as a separate GitHub repo at: https://github.com/zvonabelina52/rocket-league-tracker
 2. **Backend API** - Stores and serves tournament data (Express.js on Render)
 3. **This App** - Displays tournaments on your phone
 
@@ -27,135 +27,104 @@ The scanner runs on your PC and automatically updates the backend whenever it de
 
 ## Features
 
-- Real-time tournament data from live game scans
-- Game-themed dark UI with custom styling
-- Color-coded game modes
-- Tournament times in 12-hour format
-- Connection status indicator
-- Pull-to-refresh functionality
+- Next tournament highlighted, with a live countdown
+- Filters for today/tomorrow, mode and team size
+- Times shown in the phone's own timezone
+- Refreshes every 5 minutes, when you return to the app, and on pull-to-refresh
+- Works offline with the last saved schedule, and shows how old the scan is
+- Game-themed dark UI with color-coded modes
 
 ## Tech Stack
 
 - React Native / Expo
 - TypeScript
-- React Native Navigation
-- Custom animations and styling
+- Expo Router
+- AsyncStorage for the offline schedule
+- Express backend
 
 ## Setup
 
-### Prerequisites
+You need Node.js 22.18 or newer. The app and the backend are separate projects,
+each with its own `npm install`.
 
-- Node.js 16+
-- Expo CLI
-- iOS Simulator (Mac) or Android Emulator
-- Physical device for testing (optional)
-
-### Installation
-
-1. Clone the repository:
+**App:**
 ```bash
-git clone https://github.com/zvonabelina52/RLTournamentApp.git
-cd RLTournamentApp
-```
-
-2. Install dependencies:
-```bash
+cd RLTournamentAppFrontend
 npm install
-```
-
-3. Configure API endpoint:
-
-Open `src/services/tournamentApi.ts` and update the configuration:
-
-```typescript
-const API_CONFIG = {
-  development: {
-    ios: 'http://localhost:3000/api',           // iOS Simulator
-    android: 'http://10.0.2.2:3000/api',        // Android Emulator
-    physical: 'http://192.168.X.X:3000/api',    // Replace with your IP
-  },
-  production: 'https://your-backend.onrender.com/api',
-};
-
-// For physical devices, set this to true and update your IP above
-const USE_PHYSICAL_DEVICE = false;
-```
-
-4. Start the development server:
-```bash
 npx expo start
 ```
+Scan the QR code with Expo Go, or press `a` (Android emulator) / `i` (iOS simulator).
+It uses the live Render backend unless you tell it otherwise.
 
-5. Run on a device:
-- Press `i` for iOS Simulator
-- Press `a` for Android Emulator
-- Scan QR code with Expo Go for physical device
+**Backend (only for local development):**
+```bash
+cd RLTournamentAPI
+npm install
+npm run dev
+```
+To point the app at it, create `RLTournamentAppFrontend/.env.local` and restart Expo:
+```
+EXPO_PUBLIC_API_URL=http://192.168.X.X:3000/api
+```
+Use your PC's IP address for a real phone, `10.0.2.2` for the Android emulator,
+or `localhost` for the iOS simulator.
 
 ## Project Structure
 
 ```
 RLTournamentApp/
-├── src/
-│   ├── screens/
-│   │   ├── LoadingScreen.tsx      # Animated loading screen
-│   │   └── TournamentScreen.tsx   # Main tournament list
-│   ├── services/
-│   │   └── tournamentApi.ts       # API client
-│   └── App.tsx                     # App entry point
-├── assets/
-│   └── images/
-│       └── loading_screen_image.jpg
-├── package.json
-└── README.md
+├── RLTournamentAppFrontend/     # Expo app
+│   ├── app/                     # Routes only (Expo Router)
+│   ├── src/
+│   │   ├── screens/             # Tournament list, loading screen
+│   │   ├── components/          # Tournament card, filter bar
+│   │   ├── hooks/               # Loading, refreshing, offline fallback
+│   │   ├── services/            # API client and cache
+│   │   └── utils/schedule.ts    # Dates, filters, countdowns (tested)
+│   └── tests/
+└── RLTournamentAPI/             # Express backend, deployed on Render
+    ├── server.js                # Routes
+    ├── schedule.js              # Validation and time logic
+    ├── store.js                 # Memory + disk storage
+    └── test/
 ```
 
-## API Configuration
-
-The app connects to a backend API with these endpoints:
+## Backend API
 
 ```
-GET /api/tournaments/today     # Today's tournaments
-GET /api/tournaments/upcoming  # Upcoming tournaments
-GET /api/tournaments/next      # Next tournament
-GET /health                    # Server status
+GET  /health
+GET  /api/tournaments
+GET  /api/tournaments/today       # Whole latest scan, about the next 24 hours
+GET  /api/tournaments/upcoming    # Not started yet
+GET  /api/tournaments/next        # Next one, with a countdown
+GET  /api/tournaments/mode/:mode
+POST /api/tournaments/update      # Called by the tracker
 ```
 
-### Environment Setup
+Environment variables:
 
-**For local development:**
-- Backend must be running on `http://localhost:3000`
-- Use iOS Simulator or Android Emulator
-- Set `USE_PHYSICAL_DEVICE = false`
+| Variable | Meaning |
+|---|---|
+| `UPDATE_API_KEY` | Secret the tracker must send to update the schedule. **If unset, anyone can overwrite it.** Set the same value as `SYNC_API_KEY` in the tracker's `.env`. |
+| `DATA_FILE` | Where the latest schedule is saved (default `data/latest.json`) |
+| `PORT` | Default `3000` |
 
-**For physical device testing:**
-- Find your computer's local IP address:
-  - Windows: `ipconfig` (look for IPv4 Address)
-  - Mac/Linux: `ifconfig` (look for inet)
-- Update `physical` URL in `tournamentApi.ts`
-- Set `USE_PHYSICAL_DEVICE = true`
-- Make sure your phone and computer are on the same WiFi network
-
-**For production:**
-- The app is configured to use a Render-hosted backend
-- No additional setup needed
+Render's free tier wipes the disk when it sleeps or redeploys. The tracker's
+`keep_server_alive.py` re-sends the last scan when it finds the server empty.
 
 ## Development
 
-### Running the app
+### Tests and checks
 
 ```bash
-# Start development server
-npx expo start
-
-# Start with cache cleared
-npx expo start -c
-
-# Run on specific platform
-npx expo start --ios
-npx expo start --android
+cd RLTournamentAppFrontend && npm test && npm run typecheck && npm run lint
+cd RLTournamentAPI && npm test
 ```
 
 ### Building for production
+
+Run these in `RLTournamentAppFrontend`. Version 1.1.0 added a native module
+(AsyncStorage), so it needs a new build; an over-the-air update isn't enough.
 
 ```bash
 # Build for Android
@@ -172,11 +141,11 @@ eas build --platform all
 
 ### Cannot connect to backend
 
-**Problem:** App shows "API Disconnected" or fails to load tournaments
+**Problem:** App shows "Offline"
 
 **Solutions:**
 1. Check backend is running (visit health endpoint in browser)
-2. Verify API URL in `tournamentApi.ts` matches your backend
+2. If you set `EXPO_PUBLIC_API_URL`, check it matches your backend
 3. For physical devices, ensure same WiFi network
 4. Check device firewall isn't blocking connections
 5. For Render backend, first request may take 30-60 seconds (cold start)
@@ -189,7 +158,7 @@ eas build --platform all
 1. Verify backend has data: `curl YOUR_BACKEND_URL/api/tournaments/today`
 2. Check scanner has run and synced data
 3. Look at React Native debugger console for errors
-4. Ensure date/time format matches what app expects
+4. The app hides tournaments that have finished, so an old scan can look empty
 
 ### iOS Simulator issues
 
@@ -234,25 +203,15 @@ Each game mode has its own color:
 
 ## Limitations & Known Issues
 
-- App requires backend to be running and accessible
-- No offline mode (yet)
-- Backend on Render free tier has 30-60 second cold start delays
-- No push notifications (planned for future)
-- Only shows today's tournaments (no historical data)
-- Manual refresh required (no auto-refresh interval)
+- Schedules cover about the next 24 hours, for the region the tracker is set to
+- Render's free tier can take about a minute to wake up
+- No push notifications yet
 
 ## Future Improvements
 
-Things I want to add:
-
-- Push notifications 30 minutes before tournaments
-- Favorite specific game modes
-- Filter tournaments by team size
-- Historical data view
-- Auto-refresh every 5 minutes
-- Offline caching
-- Dark/light theme toggle
-- Share tournament schedule with friends
+- Push notifications before tournaments
+- Favorite game modes
+- Schedule history
 
 ## Related Projects
 
