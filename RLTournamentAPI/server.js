@@ -1,186 +1,117 @@
-// server.js - Fixed version
+const crypto = require('crypto');
+const path = require('path');
 const express = require('express');
 const cors = require('cors');
-const app = express();
-const PORT = process.env.PORT || 3000;
+const { parseUpdate, upcoming, timeUntil } = require('./schedule');
+const { createStore } = require('./store');
 
-// Middleware
-app.use(cors());
-app.use(express.json());
+const ENDPOINTS = [
+  'GET  /health',
+  'GET  /api/tournaments',
+  'GET  /api/tournaments/today',
+  'GET  /api/tournaments/upcoming',
+  'GET  /api/tournaments/next',
+  'GET  /api/tournaments/mode/:mode',
+  'POST /api/tournaments/update',
+];
 
-// In-memory storage for tournament data (survives until server restart)
-let tournamentData = {
-  date: null,
-  last_updated: null,
-  tournaments: [],
-  count: 0
-};
-
-// Helper function to calculate time until tournament
-function calculateTimeUntil(tournamentTime, now) {
-  const [hours, minutes] = tournamentTime.split(':').map(Number);
-  const tournamentDate = new Date(now);
-  tournamentDate.setHours(hours, minutes, 0, 0);
-  
-  const diff = tournamentDate - now;
-  const hoursUntil = Math.floor(diff / (1000 * 60 * 60));
-  const minutesUntil = Math.floor((diff % (1000 * 60 * 60)) / (1000 * 60));
-  
-  return {
-    hours: hoursUntil,
-    minutes: minutesUntil,
-    totalMinutes: Math.floor(diff / (1000 * 60))
-  };
+function sameSecret(given, expected) {
+  const hash = (value) => crypto.createHash('sha256').update(String(value)).digest();
+  return crypto.timingSafeEqual(hash(given), hash(expected));
 }
 
-// ==================== ROUTES ====================
+function createApp({
+  dataFile = process.env.DATA_FILE || path.join(__dirname, 'data', 'latest.json'),
+  updateApiKey = process.env.UPDATE_API_KEY || '',
+  now = () => new Date(),
+} = {}) {
+  const store = createStore(dataFile);
+  const app = express();
 
-// Health check
-app.get('/health', (req, res) => {
-  res.json({ 
-    status: 'ok', 
-    timestamp: new Date().toISOString(),
-    service: 'RL Tournament API',
-    tournamentsLoaded: tournamentData.tournaments.length
-  });
-});
+  app.use(cors());
+  app.use(express.json());
 
-// Get all tournament data
-app.get('/api/tournaments', (req, res) => {
-  res.json({
-    count: tournamentData.tournaments.length,
-    lastUpdated: tournamentData.last_updated || "No data yet",
-    tournaments: tournamentData.tournaments
-  });
-});
-
-// Get tournaments for today
-app.get('/api/tournaments/today', (req, res) => {
-  res.json(tournamentData);
-});
-
-// Get upcoming tournaments (from current time)
-app.get('/api/tournaments/upcoming', (req, res) => {
-  const now = new Date();
-  const currentTime = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
-  
-  // Filter tournaments that haven't started yet
-  const upcoming = tournamentData.tournaments.filter(t => {
-    // Convert "1:00PM" to 24-hour format for comparison
-    const tournamentTime = t.time;
-    return tournamentTime >= currentTime;
-  });
-  
-  res.json({
-    currentTime,
-    upcoming,
-    count: upcoming.length
-  });
-});
-
-// Get next tournament
-app.get('/api/tournaments/next', (req, res) => {
-  const now = new Date();
-  const currentTime = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
-  
-  const upcoming = tournamentData.tournaments.filter(t => t.time >= currentTime);
-  
-  if (upcoming.length > 0) {
+  app.get('/health', (req, res) => {
     res.json({
-      tournament: upcoming[0],
-      timeUntil: calculateTimeUntil(upcoming[0].time, now)
+      status: 'ok',
+      timestamp: now().toISOString(),
+      service: 'RL Tournament API',
+      tournamentsLoaded: store.get().tournaments.length,
     });
-  } else {
-    res.json({
-      message: 'No more tournaments today',
-      nextRefresh: 'Check again tomorrow'
-    });
-  }
-});
-
-// Get tournaments by mode
-app.get('/api/tournaments/mode/:mode', (req, res) => {
-  const mode = req.params.mode.toLowerCase();
-  const filtered = tournamentData.tournaments.filter(
-    t => t.mode.toLowerCase() === mode
-  );
-  
-  res.json({
-    mode,
-    tournaments: filtered,
-    count: filtered.length
   });
-});
 
+  app.get('/api/tournaments', (req, res) => {
+    const data = store.get();
+    res.json({
+      count: data.count,
+      lastUpdated: data.last_updated || 'No data yet',
+      scannedAt: data.scannedAt,
+      tournaments: data.tournaments,
+    });
+  });
 
-// called from Python scanner
-app.post('/api/tournaments/update', (req, res) => {
-  try {
-    const scannerData = req.body;
+  // The whole latest scan (about the next 24 hours, despite the name).
+  // Installed versions of the app depend on this response shape.
+  app.get('/api/tournaments/today', (req, res) => {
+    res.json(store.get());
+  });
 
-    // Validate incoming data
-    if (!scannerData || !scannerData.tournaments || !Array.isArray(scannerData.tournaments)) {
-      return res.status(400).json({ 
-        error: 'Invalid data format. Expected { tournaments: [...] }' 
-      });
+  app.get('/api/tournaments/upcoming', (req, res) => {
+    const list = upcoming(store.get().tournaments, now());
+    res.json({ currentTime: now().toISOString(), upcoming: list, count: list.length });
+  });
+
+  app.get('/api/tournaments/next', (req, res) => {
+    const next = upcoming(store.get().tournaments, now())
+      .find((t) => Date.parse(t.startsAt) > now().getTime());
+    if (!next) {
+      return res.json({ tournament: null, message: 'No upcoming tournaments in the latest scan' });
     }
-
-    // Update in-memory storage
-    tournamentData = {
-      date: scannerData.date || new Date().toISOString().split('T')[0],
-      last_updated: scannerData.lastUpdate || new Date().toISOString(),
-      tournaments: scannerData.tournaments,
-      count: scannerData.tournaments.length
-    };
-
-    console.log(`✅ Data synced! Received ${scannerData.tournaments.length} tournaments`);
-    console.log(`📅 Date: ${tournamentData.date}`);
-    console.log(`🕐 Last updated: ${tournamentData.last_updated}`);
-
-    res.json({ 
-      message: 'Success', 
-      count: tournamentData.tournaments.length,
-      timestamp: new Date().toISOString()
-    });
-
-  } catch (error) {
-    console.error('❌ Sync Error:', error);
-    res.status(500).json({ 
-      error: 'Failed to update tournament data',
-      details: error.message 
-    });
-  }
-});
-
-// 404 handler
-app.use((req, res) => {
-  res.status(404).json({ 
-    error: 'Endpoint not found',
-    availableEndpoints: [
-      'GET /health',
-      'GET /api/tournaments',
-      'GET /api/tournaments/today',
-      'GET /api/tournaments/upcoming *not implemented yet',
-      'GET /api/tournaments/next *not implemented yet',
-      'GET /api/tournaments/mode/:mode *not implemented yet',
-      'POST /api/tournaments/update *not implemented yet'
-    ]
+    res.json({ tournament: next, timeUntil: timeUntil(next.startsAt, now()) });
   });
-});
 
-// Start server
-app.listen(PORT, () => {
-  console.log(`\n🚀 Tournament API Server Started!`);
-  console.log(`📡 Server running on: http://localhost:${PORT}`);
-  console.log(`\n📊 Available Endpoints:`);
-  console.log(`   GET  /health`);
-  console.log(`   GET  /api/tournaments`);
-  console.log(`   GET  /api/tournaments/today`);
-  console.log(`   GET  /api/tournaments/upcoming`);
-  console.log(`   GET  /api/tournaments/next`);
-  console.log(`   GET  /api/tournaments/mode/:mode`);
-  console.log(`   POST /api/tournaments/update`);
-  console.log(`\n✨ Ready to serve tournament data!\n`);
-});
+  app.get('/api/tournaments/mode/:mode', (req, res) => {
+    const mode = req.params.mode.toLowerCase();
+    const list = store.get().tournaments.filter((t) => t.mode.toLowerCase() === mode);
+    res.json({ mode, tournaments: list, count: list.length });
+  });
 
-module.exports = app;
+  // Called by the tracker (rocket-league-tracker) after every scan
+  app.post('/api/tournaments/update', (req, res) => {
+    if (updateApiKey && !sameSecret(req.get('x-api-key') || '', updateApiKey)) {
+      return res.status(401).json({ error: 'Missing or wrong x-api-key' });
+    }
+    const { schedule, error } = parseUpdate(req.body, now());
+    if (error) return res.status(400).json({ error });
+
+    store.set(schedule);
+    console.log(`Synced ${schedule.count} tournaments (scanned ${schedule.scannedAt || schedule.last_updated})`);
+    res.json({ message: 'Success', count: schedule.count, timestamp: now().toISOString() });
+  });
+
+  app.use((req, res) => {
+    res.status(404).json({ error: 'Endpoint not found', availableEndpoints: ENDPOINTS });
+  });
+
+  // Malformed JSON, oversized bodies, unexpected errors (4 arguments = error handler)
+  app.use((err, req, res, next) => {
+    const status = err.status || 500;
+    if (status >= 500) console.error(err);
+    res.status(status).json({ error: status >= 500 ? 'Internal server error' : err.message });
+  });
+
+  return app;
+}
+
+if (require.main === module) {
+  const port = process.env.PORT || 3000;
+  createApp().listen(port, () => {
+    console.log(`Tournament API running on http://localhost:${port}`);
+    ENDPOINTS.forEach((endpoint) => console.log(`  ${endpoint}`));
+    if (!process.env.UPDATE_API_KEY) {
+      console.warn('UPDATE_API_KEY is not set: anyone can overwrite the schedule');
+    }
+  });
+}
+
+module.exports = { createApp };

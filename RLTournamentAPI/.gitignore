@@ -1,0 +1,5 @@
+node_modules/
+.env
+# Latest schedule, written at runtime
+data/latest.json
+data/latest.json.tmp
