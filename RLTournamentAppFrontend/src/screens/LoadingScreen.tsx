@@ -1,7 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import { Animated, StyleSheet, Text, View, Image } from 'react-native';
 
-const LoadingScreen: React.FC = () => {
+const LoadingScreen: React.FC<{ message?: string }> = ({ message }) => {
   const scaleAnim = useRef(new Animated.Value(0.8)).current;
   const barAnim = useRef(new Animated.Value(0)).current;
 
@@ -71,6 +71,7 @@ const LoadingScreen: React.FC = () => {
             ]} 
           />
         </View>
+        {message && <Text style={styles.message}>{message}</Text>}
       </View>
     </View>
   );
@@ -128,7 +129,8 @@ const styles = StyleSheet.create({
     marginBottom: 60,
   },
   title: {
-    fontSize: 42,
+    fontSize: 34,
+    textAlign: 'center',
     fontWeight: '900',
     color: '#FFFFFF',
     letterSpacing: 4,
@@ -149,6 +151,12 @@ const styles = StyleSheet.create({
   loadingBarContainer: {
     width: '70%',
     alignItems: 'center',
+  },
+  message: {
+    marginTop: 20,
+    color: '#9a9a9a',
+    fontSize: 14,
+    textAlign: 'center',
   },
   loadingBarBackground: {
     width: '100%',
