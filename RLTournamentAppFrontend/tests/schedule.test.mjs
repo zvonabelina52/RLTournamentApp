@@ -3,7 +3,8 @@ process.env.TZ = 'Europe/Zagreb';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  applyFilters, dayOffset, formatAge, formatClock, formatCountdown, getUpcoming, NO_FILTERS,
+  applyFilters, dayOffset, formatAge, formatClock, formatCountdown, formatTimeLeft, gaugeLevel,
+  getUpcoming, groupByDay, NO_FILTERS,
   parseScanTime, parseTournaments, uniqueValues,
 } from '../src/utils/schedule.ts';
 
@@ -51,6 +52,23 @@ test('countdown and age', () => {
   assert.equal(formatCountdown(new Date('2026-12-22T13:00:00+01:00'), NOW), 'in 14h 35m');
   assert.equal(formatCountdown(NOW, NOW), 'Started');
   assert.equal(formatAge(new Date('2026-12-21T20:20:00+01:00'), NOW), '2h 5m ago');
+});
+
+test('gauge drains by quarter hours, then by minutes in the final hour', () => {
+  const at = (minutes) => gaugeLevel(new Date(NOW.getTime() + minutes * 60_000), NOW);
+  assert.deepEqual(at(24 * 60), { lit: 60, finalHour: false });
+  assert.deepEqual(at(120), { lit: 8, finalHour: false });
+  assert.deepEqual(at(60), { lit: 60, finalHour: true });
+  assert.deepEqual(at(0.5), { lit: 1, finalHour: true });
+  assert.deepEqual(at(-3), { lit: 0, finalHour: true });
+  assert.equal(formatTimeLeft(new Date(NOW.getTime() + 30_000), NOW), '<1m');
+});
+
+test('groups by day in order', () => {
+  const groups = groupByDay(getUpcoming(LIST, NOW), NOW);
+  assert.deepEqual(groups.map((g) => [g.day, clocks(g.tournaments)]), [
+    ['Today', ['11:00 PM']], ['Tomorrow', ['1:00 PM']],
+  ]);
 });
 
 test('scan time from new and old payloads', () => {

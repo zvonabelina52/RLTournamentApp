@@ -76,8 +76,8 @@ RLTournamentApp/
 ├── RLTournamentAppFrontend/     # Expo app
 │   ├── app/                     # Routes only (Expo Router)
 │   ├── src/
-│   │   ├── screens/             # Tournament list, loading screen
-│   │   ├── components/          # Tournament card, filter bar
+│   │   ├── screens/             # Schedule, loading screen
+│   │   ├── components/          # Countdown gauge, rows, filters
 │   │   ├── hooks/               # Loading, refreshing, offline fallback
 │   │   ├── services/            # API client and cache
 │   │   └── utils/schedule.ts    # Dates, filters, countdowns (tested)
@@ -121,21 +121,38 @@ cd RLTournamentAppFrontend && npm test && npm run typecheck && npm run lint
 cd RLTournamentAPI && npm test
 ```
 
-### Building for production
+## Deployment
 
-Run these in `RLTournamentAppFrontend`. Version 1.1.0 added a native module
-(AsyncStorage), so it needs a new build; an over-the-air update isn't enough.
+### Web app (computers, iPhone and Android)
 
+Host it for free as a Render **Static Site** from this repository:
+
+| Setting | Value |
+|---|---|
+| Root Directory | `RLTournamentAppFrontend` |
+| Build Command | `npm ci && npx expo export --platform web` |
+| Publish Directory | `dist` |
+
+It rebuilds on every push. On a phone, open the address and choose
+**Add to Home Screen** to use it like an app.
+
+### Android app
+
+In `RLTournamentAppFrontend`:
 ```bash
-# Build for Android
-eas build --platform android
-
-# Build for iOS
-eas build --platform ios
-
-# Build for both
-eas build --platform all
+npx eas-cli@latest login
+npx eas-cli@latest build --platform android --profile preview
 ```
+This gives a link to an APK that you can send to other people. Version 1.1.0 added
+native modules, so it needs a new build; an over-the-air update isn't enough.
+
+An installable iPhone build needs a paid Apple Developer account. Use the web app instead.
+
+### Keeping the schedule available
+
+Render's free backend sleeps after 15 minutes without traffic and then loses the
+schedule. To avoid that, have a free uptime monitor request `/health` every 10 minutes,
+and run the tracker on a schedule.
 
 ## Troubleshooting
 
@@ -180,22 +197,15 @@ eas build --platform all
 
 ## UI/UX Design
 
-The app uses a custom dark theme inspired by Rocket League's aesthetic:
+The countdown is modelled on the boost meter in the game:
 
-- **Primary blue** (#0087ff) for highlights and accents
-- **Orange** (#ff7f00) for secondary elements
-- **Dark backgrounds** (#0a0a0a, #151515) for readability
-- **Animated loading screen** with pulsing glow effects
-- **Color-coded game modes** for quick visual scanning
+- **Hours away:** blue, one segment per 15 minutes
+- **Final hour:** orange, one segment per minute
+- **Team sizes** are drawn as blue and orange players
+- **Each game mode** has its own icon and color
+- **From 900px wide**, the countdown stays beside the schedule while it scrolls
 
-Each game mode has its own color:
-- Soccar: Blue
-- Heatseeker: Purple
-- Rumble: Red
-- Hoops: Orange
-- Snow Day: Light Blue
-- Pentathlon: Gold
-- Dropshot: Pink
+Colors, fonts and the breakpoint are in `src/theme.ts`. The typeface is Saira.
 
 ## Screenshots
 

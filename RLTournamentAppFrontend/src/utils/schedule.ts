@@ -92,6 +92,32 @@ function formatDuration(ms: number): string {
   return hours > 0 ? `${hours}h ${total % 60}m` : `${total}m`;
 }
 
+/** The gauge has 60 segments: one per 15 minutes, then one per minute in the final hour. */
+export const GAUGE_TICKS = 60;
+
+export function gaugeLevel(start: Date, now: Date): { lit: number; finalHour: boolean } {
+  const minutes = Math.max(0, (start.getTime() - now.getTime()) / MINUTE);
+  const finalHour = minutes <= 60;
+  return { lit: Math.min(GAUGE_TICKS, Math.ceil(finalHour ? minutes : minutes / 15)), finalHour };
+}
+
+export function formatTimeLeft(start: Date, now: Date): string {
+  const ms = start.getTime() - now.getTime();
+  return ms < MINUTE ? '<1m' : formatDuration(ms);
+}
+
+/** Split a sorted list into days: "Today", "Tomorrow", ... */
+export function groupByDay(tournaments: Tournament[], now: Date): { day: string; tournaments: Tournament[] }[] {
+  const groups: { day: string; tournaments: Tournament[] }[] = [];
+  for (const t of tournaments) {
+    const day = formatDay(t.start, now);
+    const last = groups.at(-1);
+    if (last?.day === day) last.tournaments.push(t);
+    else groups.push({ day, tournaments: [t] });
+  }
+  return groups;
+}
+
 export function formatCountdown(start: Date, now: Date): string {
   const ms = start.getTime() - now.getTime();
   if (ms <= 0) return 'Started';
